@@ -368,11 +368,12 @@ final class Trial {
             extract("framework.zip",FRAMEWORK);
             extract("services.zip",SERVICES);
             extract("audio.zip",AUDIO);
-            // The product namespace lacks bionic links in this rootfs. Load the
-            // OEM keyboard as a normal system app to avoid repeated JNI crashes.
-            Path keyboard=root.toPath().resolve("product/app/SogouInput_U_Product");
+            // Product class loaders lack bionic links in this minimal rootfs.
+            // Keep the original APKs together in the guest system app namespace.
             Path systemApps=Files.createDirectories(root.toPath().resolve("system/app"));
-            Files.move(keyboard,systemApps.resolve(keyboard.getFileName()));
+            for (String app:new String[]{"SogouInput_U_Product","Browser","WebViewGoogle64CN","TrichromeLibrary64CN"}) {
+                Files.move(root.toPath().resolve("product/app/"+app),systemApps.resolve(app));
+            }
             // A.90 also searches system_ext and Bluetooth-specific policy variants.
             // Keep all lookups on the emulator's 48 kHz stereo PCM speaker.
             Path vendorEtc = root.toPath().resolve("vendor/etc");
