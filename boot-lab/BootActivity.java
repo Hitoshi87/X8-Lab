@@ -151,10 +151,12 @@ public class BootActivity extends Activity {
     }
 
     private void refreshBundleUi(boolean updateStatus) {
-        boolean hasA90 = new File(getFilesDir(), "a90.zip").isFile();
-        boolean hasFw = new File(getFilesDir(), "framework.zip").isFile();
-        boolean hasSvc = new File(getFilesDir(), "services.zip").isFile();
-        boolean hasAudio = new File(getFilesDir(), "audio.zip").isFile();
+        boolean bundled=Trial.embedded(this);
+        importButton.setVisibility(bundled ? View.GONE : View.VISIBLE);
+        boolean hasA90 = bundled || new File(getFilesDir(), "a90.zip").isFile();
+        boolean hasFw = bundled || new File(getFilesDir(), "framework.zip").isFile();
+        boolean hasSvc = bundled || new File(getFilesDir(), "services.zip").isFile();
+        boolean hasAudio = bundled || new File(getFilesDir(), "audio.zip").isFile();
         boolean ready = hasA90 && hasFw && hasSvc && hasAudio;
         liveButton.setVisibility(ready ? View.VISIBLE : View.GONE);
         setupButton.setVisibility(ready ? View.VISIBLE : View.GONE);
@@ -174,7 +176,7 @@ public class BootActivity extends Activity {
             sb.append(ready ?
                     "Ready. Tap \"Launch OPPO Find X8 (Fullscreen)\" to boot ColorOS 15 in English." :
                     "Tap \"Import ROM Bundles (No ADB)\" to select the 4 verified ZIPs from device storage.");
-            status.setText(sb.toString());
+            status.setText(bundled ? "ColorOS 15 is included. Tap Launch to start. Keep at least 10 GB free for first boot and updates. Use test data only." : sb.toString());
         }
     }
 

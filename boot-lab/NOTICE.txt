@@ -3,7 +3,7 @@ Wayland sources in boot-lab/wayland, the virtual filesystem and the private
 Binder broker are based on https://github.com/yoro1836/wayondroid commit
 99f64b19a62500f03ee3b82175fe06ebcf54299c. The local Wayland adaptation checks buffer stride and supports RGB565.
 Local changes to tawcroot are documented in docs/boot-lab.md.
-No ROM or Waydroid vendor binaries in this APK. Independent community test.
+Independent community test. The default APK excludes firmware. Standalone builds include third-party binaries under their own terms.
 Copyright (c) 2026 Sophie Winter
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:

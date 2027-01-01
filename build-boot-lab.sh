@@ -1,5 +1,5 @@
 #!/bin/sh
-# Debug-only developer package. The private archive never goes into the APK.
+# Default build contains no firmware. --standalone requires pinned local files.
 set -eu
 cd "$(dirname "$0")"
 test ! -f ./local.env || . ./local.env
@@ -14,6 +14,19 @@ if ! test -s build/boot-local/lib/arm64-v8a/libtawcroot.so || ! test -s build/bo
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/x8boot.XXXXXX")
 trap 'python3 -c "import shutil,sys;shutil.rmtree(sys.argv[1])" "$work"' EXIT
+manifest=boot-lab/AndroidManifest.xml
+output="$OUT/X8-Boot-Lab.apk"
+case "${1:-}" in
+    --standalone)
+        output="${X8_OUTPUT:-$OUT/X8-Lab-0.2.1-arm64.apk}"
+        manifest="$work/AndroidManifest.xml"
+        sed -e 's/android:debuggable="true"/android:debuggable="false"/' \
+            -e 's/android:versionCode="2"/android:versionCode="3"/' \
+            -e 's/0.2.0-dev/0.2.1/' -e '/<activity android:name=".TestActivity"/d' boot-lab/AndroidManifest.xml > "$manifest"
+        ;;
+    "") ;;
+    *) echo 'Usage: sh build-boot-lab.sh [--standalone]' >&2; exit 2 ;;
+esac
 mkdir -p "$work/classes" "$work/dex" "$work/assets"
 cp boot-lab/NOTICE.txt "$work/assets/"
 cp LICENSE "$work/assets/COPYING"
@@ -60,7 +73,7 @@ mkdir -p "$work/guest-classes"
 javac -encoding UTF-8 --release 11 -classpath "$API" -d "$work/guest-classes" boot-lab/guest/*.java
 jar cf "$work/guest.jar" -C "$work/guest-classes" .
 "$BT/d8" --min-api 29 --lib "$API" --output "$work/assets/volumes.jar" "$work/guest.jar"
-"$BT/aapt2" link -o "$work/base.apk" --manifest boot-lab/AndroidManifest.xml \
+"$BT/aapt2" link -o "$work/base.apk" --manifest "$manifest" \
     -A "$work/assets" -I "$API" --min-sdk-version 29 --target-sdk-version 36
 javac -encoding UTF-8 --release 11 -classpath "$API" -d "$work/classes" boot-lab/*.java
 jar cf "$work/code.jar" -C "$work/classes" .
@@ -74,8 +87,12 @@ jar cf "$work/code.jar" -C "$work/classes" .
  done
  cd ../..
  zip -q "$work/base.apk" "$@")
+if [ "${1:-}" = --standalone ]; then
+    python3 tools/embed_boot.py "$work/base.apk" "${X8_BUNDLES:-$OUT}"
+fi
 "$BT/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 "$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --ks-key-alias lab \
-    --v4-signing-enabled false --out "$OUT/X8-Boot-Lab.apk" "$work/aligned.apk"
-"$BT/apksigner" verify "$OUT/X8-Boot-Lab.apk"
-shasum -a 256 "$OUT/X8-Boot-Lab.apk"
+    --v4-signing-enabled false --out "$work/signed.apk" "$work/aligned.apk"
+"$BT/apksigner" verify "$work/signed.apk"
+mv "$work/signed.apk" "$output"
+shasum -a 256 "$output"

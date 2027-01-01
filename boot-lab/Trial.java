@@ -301,18 +301,26 @@ final class Trial {
 
     private final Properties env = new Properties();
     private final List<String> modules = new ArrayList<>();
+    static boolean embedded(Context ctx) {
+        try (android.content.res.AssetFileDescriptor fd=ctx.getAssets().openFd("rom/a90.zip")) {
+            return fd.getLength()>0;
+        } catch (IOException absent) { return false; }
+    }
+    private InputStream openBundle(String name) throws IOException {
+        return embedded(ctx) ? ctx.getAssets().open("rom/"+name,android.content.res.AssetManager.ACCESS_STREAMING) :
+                new FileInputStream(new File(ctx.getFilesDir(),name));
+    }
     private void extract(String name,String pin) throws Exception {
-        File source = new File(ctx.getFilesDir(),name);
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[65536];
-        try (InputStream input = new FileInputStream(source)) {
+        try (InputStream input = openBundle(name)) {
             for (int n; (n = input.read(buf)) > 0; ) hash.update(buf,0,n);
         }
         StringBuilder id = new StringBuilder();
         for (byte b : hash.digest()) id.append(String.format(Locale.ROOT,"%02x",b));
         if (!pin.contentEquals(id)) throw new IOException("Sai SHA-256 gói A.90");
         log.accept("PKB110 A.90  ·  "+name+" SHA-256 OK");
-        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(new FileInputStream(source)))) {
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(openBundle(name)))) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null;) {
                 // The private guest has no physical MediaTek power controller.
                 if (e.getName().equals("vendor/etc/vintf/manifest/power-mediatek.xml")) continue;

@@ -1,5 +1,13 @@
 # X8 Lab
 
+## Cài bản 0.2.1 có sẵn ColorOS
+
+**[Tải APK ARM64 từ GitHub Releases](https://github.com/Hitoshi87/X8-Lab/releases/download/v0.2.1/X8-Lab-0.2.1-arm64.apk)** · [Thông tin bản thử và SHA-256](https://github.com/Hitoshi87/X8-Lab/releases/tag/v0.2.1)
+
+Tải một APK khoảng 2,09 GB, cài đặt, mở **X8 Boot Lab** và chọn **Launch OPPO Find X8 (Fullscreen)**. Bản này đã tích hợp bốn gói A.90, không cần ADB, root hay chép thêm ROM. Nên còn ít nhất 10 GB trống. Lần đầu app kiểm tra và giải nén dữ liệu. Đã thử trên máy ảo Android 15 ARM64 với trang nhớ 4 KiB. Đây là môi trường thử nghiệm trong một UID, chỉ dùng dữ liệu thử. Không thay thế hệ điều hành điện thoại.
+
+Để tự tạo APK gộp, chuẩn bị bốn gói theo [hướng dẫn](docs/boot-lab.md) và chạy `sh build-boot-lab.sh --standalone`. Lệnh mặc định vẫn tạo bản debug không kèm firmware. Các tệp nhị phân của bên thứ ba trong bản gộp chịu điều khoản riêng.
+
 Bản thử mã nguồn mở chạy một phần ColorOS của OPPO Find X8 nội địa Trung Quốc trong ứng dụng Android ARM64. Phiên bản 0.1.0 chạy shell thật của ROM, đọc hai tệp thuộc tính và kiểm tra Binder riêng giữa hai tiến trình. Để thử màn hình chính, dùng ứng dụng riêng **[X8 Boot Lab 0.2.0-dev](docs/boot-lab.md)**.
 
 [Phân tích Droidmony và thiết kế](docs/architecture.md) · [Kết quả kiểm thử](docs/testing.md) · [47 phân vùng](docs/partitions.tsv) · [Đóng góp](CONTRIBUTING.md)
