@@ -32,13 +32,16 @@ final class GuestCamera {
     private ImageReader reader;
     private MappedByteBuffer shm;
     private int seq;
+    private volatile boolean closed;
+    private final byte[] nv21=new byte[NV21_BYTES];
 
     GuestCamera(Context ctx, File shmFile) {
         this.ctx = ctx;
         this.shmFile = shmFile;
     }
 
-    boolean start() {
+    synchronized boolean start() {
+        if (closed) return false;
         if (ctx.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
             return false;
         try {
@@ -49,9 +52,11 @@ final class GuestCamera {
                 Integer facing = cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
                 if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) { camId = id; break; }
             }
-            if (camId == null && cm.getCameraIdList().length > 0) camId = cm.getCameraIdList()[0];
+
             if (camId == null) return false;
 
+            Integer orientation=cm.getCameraCharacteristics(camId).get(CameraCharacteristics.SENSOR_ORIENTATION);
+            java.nio.file.Files.createFile(shmFile.toPath());
             try (RandomAccessFile raf = new RandomAccessFile(shmFile, "rw")) {
                 raf.setLength(HEADER + NV21_BYTES);
                 shm = raf.getChannel().map(FileChannel.MapMode.READ_WRITE, 0, HEADER + NV21_BYTES);
@@ -60,12 +65,24 @@ final class GuestCamera {
                 shm.putInt(4, 1);          // version
                 shm.putInt(8, W);
                 shm.putInt(12, H);
+                shm.putInt(20,orientation==null ? 0 : orientation);
                 shm.putInt(16, 0);         // seq
             }
 
             thread = new HandlerThread("x8-cam");
             thread.start();
             handler = new Handler(thread.getLooper());
+            // Close if the guest activity leaves the foreground or never starts.
+            handler.postDelayed(new Runnable() {
+                public void run() {
+                    synchronized (GuestCamera.this) {
+                    if (closed) return;
+                    if (Math.abs(android.os.SystemClock.elapsedRealtime()-shm.getLong(24))>2500) {
+                        stop();
+                    } else handler.postDelayed(this,500);
+                    }
+                }
+            },8000);
             reader = ImageReader.newInstance(W, H, ImageFormat.YUV_420_888, 2);
             reader.setOnImageAvailableListener(r -> {
                 try (Image img = r.acquireLatestImage()) {
@@ -76,20 +93,26 @@ final class GuestCamera {
 
             cm.openCamera(camId, new CameraDevice.StateCallback() {
                 @Override public void onOpened(CameraDevice cam) {
-                    device = cam;
+                    synchronized (GuestCamera.this) {
+                        if (closed) {cam.close();return;}
+                        device=cam;
+                    }
                     try {
                         CaptureRequest.Builder req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                         req.addTarget(reader.getSurface());
                         cam.createCaptureSession(Collections.singletonList(reader.getSurface()),
                                 new CameraCaptureSession.StateCallback() {
                                     @Override public void onConfigured(CameraCaptureSession s) {
-                                        session = s;
+                                        synchronized (GuestCamera.this) {
+                                            if (closed) {s.close();return;}
+                                            session=s;
+                                        }
                                         try { s.setRepeatingRequest(req.build(), null, handler); }
-                                        catch (Exception ignored) {}
+                                        catch (Exception ignored) {stop();}
                                     }
-                                    @Override public void onConfigureFailed(CameraCaptureSession s) {}
+                                    @Override public void onConfigureFailed(CameraCaptureSession s) {stop();}
                                 }, handler);
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {stop();}
                 }
                 @Override public void onDisconnected(CameraDevice cam) { stop(); }
                 @Override public void onError(CameraDevice cam, int err) { stop(); }
@@ -101,24 +124,30 @@ final class GuestCamera {
         }
     }
 
-    private void writeYuvToShm(Image img) {
-        Image.Plane[] planes = img.getPlanes();
-        ByteBuffer yBuf = planes[0].getBuffer();
-        int yStride = planes[0].getRowStride();
-        shm.putInt(16, ++seq); // odd = writing
-        int dst = HEADER;
-        byte[] row = new byte[W];
-        for (int r = 0; r < H; r++) {
-            yBuf.position(r * yStride);
-            yBuf.get(row, 0, W);
-            shm.position(dst);
-            shm.put(row, 0, W);
-            dst += W;
+    private synchronized void writeYuvToShm(Image img) {
+        if (closed || shm==null) return;
+        Image.Plane[] planes=img.getPlanes();
+        for (int i=0;i<3;i++) {
+            Image.Plane p=planes[i];
+            Nv21.copyPlane(nv21,W,H,i,p.getBuffer(),p.getRowStride(),p.getPixelStride());
         }
-        shm.putInt(16, ++seq); // even = ready
+        shm.putInt(16,++seq);
+        java.lang.invoke.VarHandle.releaseFence();
+        shm.position(HEADER);
+        shm.put(nv21);
+        java.lang.invoke.VarHandle.releaseFence();
+        shm.putInt(16,++seq);
     }
 
-    void stop() {
+    synchronized void stop() {
+        if (closed) return;
+        closed=true;
+        if (shm!=null) {
+            shm.putInt(16,1);
+            shm.position(HEADER);
+            shm.put(new byte[NV21_BYTES]);
+        }
+        shmFile.delete();
         try { if (session != null) session.close(); } catch (Throwable ignored) {}
         try { if (device != null) device.close(); } catch (Throwable ignored) {}
         try { if (reader != null) reader.close(); } catch (Throwable ignored) {}

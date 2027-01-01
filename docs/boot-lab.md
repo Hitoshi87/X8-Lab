@@ -12,6 +12,22 @@ Mục tiêu là chạy ColorOS của Find X8 nội địa Trung Quốc bên tron
 - Phiên toàn màn hình có cầu nối PCM đến AudioTrack và thử nghiệm mạng với ngăn xếp của máy chủ. Cấp quyền camera và bật riêng cho phiên tới mới cho phép cầu nối Camera2 đọc khung hình trong phiên. Chưa xác nhận camera của ColorOS đọc được những khung hình đó. Chỉ thử trên thiết bị chuyên dùng.
 - Đường dẫn thư viện AppSearch cho Zygote cung cấp libicing của A.90. AppPowerHints nhận hai thông báo chuyển ứng dụng của MediaTek trong Binder riêng để tránh đợi phần cứng vắng mặt. Không kích hoạt chế độ tăng tốc trên điện thoại chủ. Một số lượt AVD bị Android dừng các tiến trình con do giới hạn số lượng.
 
+## Kết nối, âm thanh và camera
+
+Chế độ toàn màn hình dùng DNS của Android chủ qua socket riêng cho yêu cầu `getaddrinfo` của Bionic. Ứng dụng kiểm tra trạng thái Wi-Fi, dịch vụ Google hoặc yêu cầu mạng đã xác thực trong ConnectivityManager vẫn có thể báo ngoại tuyến. Cầu nối không mô phỏng sóng di động, cuộc gọi hay modem. Không dùng cho dữ liệu cá nhân.
+
+AudioFlinger dùng chính sách loa của ảnh AOSP thay cho cấu hình loa MediaTek. TinyALSA chuyển PCM 16 bit, stereo 48 kHz qua FIFO đến AudioTrack của máy chủ. Không thu micro. Kiểm tra bằng lệnh sau khi nạp đủ gói và cài APK mới.
+
+```sh
+python3 tools/boot_device.py "$SERIAL" framework --probe --log build/boot-local/test-bridges-01.log
+```
+
+Tùy chọn này yêu cầu mạng và tạo kết nối TCP đến `example.com:443` từ máy khách. Nó không gửi nội dung ứng dụng. Phép thử phát âm 440 Hz trong máy khách, tắt tiếng riêng AudioTrack nhận ở máy chủ và kiểm tra cả tín hiệu PCM lẫn tiến độ phát. Không thay đổi âm lượng máy chủ. Phép đo này không kiểm tra loa vật lý hoặc mọi ứng dụng.
+
+Camera cần cấp quyền trong Boot Lab rồi bật **Enable camera for next session** mỗi phiên. Trong chế độ toàn màn hình, đợi Home rồi bấm **Cam** ở thanh điều hướng để mở X8 Camera bên trong ColorOS. Nút **Take photo** lưu JPEG vào thư mục riêng của X8 Camera. **Last photo** mở ảnh gần nhất. Không tự chép vào thư viện máy chủ. Đây là cầu nối Camera2 640 × 480 cho camera sau. Ứng dụng Camera gốc OPPO và ứng dụng bên thứ ba dùng HAL riêng chưa nhận luồng này. Các tiến trình trong máy khách dùng chung vùng chạy, chỉ bật camera khi tin cậy tất cả ứng dụng khách.
+
+Để giảm số tiến trình, bộ nhận gợi ý bộ nhớ dùng một luồng trong dịch vụ volume. Các thuộc tính được truy vấn một lần rồi lọc. X8 Camera dùng trực tiếp luồng của máy chủ, không chạy thêm hai dịch vụ camera Ranchu. Nút Stop của phiên toàn màn hình bỏ qua loạt lệnh chẩn đoán cuối phiên. Giới hạn tiến trình của Android chủ vẫn áp dụng.
+
 ## Phạm vi và giới hạn
 
 - Đây là môi trường tương thích trong một UID ứng dụng. Kernel và SELinux máy chủ không thay đổi. Máy khách dùng UID, chính sách lớp dịch vụ, cgroup, mount, thiết bị và Binder mô phỏng. Không có cách ly cấp máy ảo giữa các ứng dụng khách. Không dùng để chạy mã không tin cậy hoặc chứa thông tin đăng nhập.

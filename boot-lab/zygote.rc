@@ -10,7 +10,6 @@ on property:servicemanager.ready=true
     mount none /data/misc/profiles/cur /data_mirror/cur_profiles bind rec
     mount none /data/misc/profiles/ref /data_mirror/ref_profiles bind rec
     start x8-volumes
-    start x8-memory
     start installd
     start system_suspend
     start x8-health
@@ -22,8 +21,6 @@ on property:servicemanager.ready=true
     start mediametrics
     start x8-audio
     start audioserver
-    start x8-camera
-    start cameraserver
     start zygote
 
 service media.swcodec /apex/com.android.media.swcodec/bin/mediaswcodec
@@ -74,13 +71,6 @@ service storaged /system/bin/storaged
     seclabel u:r:storaged:s0
     oneshot
 
-service x8-memory /system/bin/x8-memory
-    user lmkd
-    group lmkd system
-    socket lmkd seqpacket 0660 system system
-    seclabel u:r:lmkd:s0
-    oneshot
-
 service x8-audio /vendor/bin/hw/android.hardware.audio.service
     writepid /data/local/tmp/x8-audio.pid
     user audioserver
@@ -96,6 +86,10 @@ service audioserver /system/bin/audioserver
     seclabel u:r:audioserver:s0
     stdio_to_kmsg
     oneshot
+
+on property:x8.camera.enabled=1
+    start x8-camera
+    start cameraserver
 
 service x8-camera /vendor/bin/hw/android.hardware.camera.provider.ranchu
     user cameraserver
@@ -183,6 +177,7 @@ service zygote /system/bin/app_process64 -Xzygote /system/bin --zygote --start-s
 
 # A read-only model for the disposable user directory. No real vold.
 service x8-volumes /system/bin/app_process64 /system/bin org.x8lab.guest.VirtualVolumes
+    socket lmkd seqpacket 0660 system system
     interface aidl vold
     interface aidl apexservice
     user system

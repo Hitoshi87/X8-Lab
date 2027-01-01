@@ -16,3 +16,5 @@ cc -std=c11 -Wall -Werror -Inative/tawcroot/include tests/offline/guest-policy.c
 "$dir/guest-policy"
 "$JAVA_HOME/bin/javac" -d "$dir" boot-lab/guest/GuestUser.java tests/offline/GuestUserTest.java
 "$JAVA_HOME/bin/java" -ea -cp "$dir" org.x8lab.guest.GuestUserTest
+"$JAVA_HOME/bin/javac" -d "$dir" boot-lab/DnsReply.java boot-lab/Nv21.java tests/offline/BridgeTest.java
+"$JAVA_HOME/bin/java" -ea -cp "$dir" org.x8lab.boot.BridgeTest

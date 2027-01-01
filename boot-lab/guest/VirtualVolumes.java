@@ -98,6 +98,7 @@ public final class VirtualVolumes extends Binder {
         if (!new File("/system/etc/x8-apex-info.xml").isFile() ||
                 !"private".equals(System.getenv("X8_GUEST_VOLUMES")))
             throw new IllegalStateException("Missing Boot Lab profile");
+        MemoryHints.start();
         Looper.prepare();
         VirtualVolumes volumes = new VirtualVolumes();
         Method add=Class.forName("android.os.ServiceManager").getMethod("addService",String.class,IBinder.class);
@@ -115,6 +116,7 @@ public final class VirtualVolumes extends Binder {
             Log.e("X8Trigger","Cannot register test HAL",e);
         }
         GuestInput.start();
+        BridgeProbe.start();
         Looper.loop();
     }
 }

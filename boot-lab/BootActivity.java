@@ -124,6 +124,11 @@ public class BootActivity extends Activity {
         navBar.addView(navBtn("◁", v -> sendGuestKey(4)), new LinearLayout.LayoutParams(0, -2, 1));
         navBar.addView(navBtn("○", v -> sendGuestKey(3)), new LinearLayout.LayoutParams(0, -2, 1));
         navBar.addView(navBtn("▢", v -> sendGuestKey(187)), new LinearLayout.LayoutParams(0, -2, 1));
+        navBar.addView(navBtn("Cam", v -> {
+            Trial t=active;
+            if (t==null || !t.showCamera())
+                Toast.makeText(this,"Enable camera before launching ColorOS and wait for Home.",Toast.LENGTH_SHORT).show();
+        }), new LinearLayout.LayoutParams(0,-2,1));
         navBar.addView(navBtn("APK", v -> pickApk()), new LinearLayout.LayoutParams(0, -2, 0.9f));
         navBar.addView(navBtn("Log", v -> toggleLog()), new LinearLayout.LayoutParams(0, -2, 0.9f));
         navBar.addView(navBtn("■ Stop", v -> stopGuest()), new LinearLayout.LayoutParams(0, -2, 1.2f));
@@ -315,6 +320,12 @@ public class BootActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onStop() {
+        Trial t=active;
+        if (t!=null) t.closeCamera();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
         Trial t = active;
         if (t != null) t.requestStop();
@@ -380,6 +391,7 @@ public class BootActivity extends Activity {
                 trial.setDisplaySize(dispW, dispH);
                 trial.setSetupWizard(setupWizard);
                 trial.setCameraEnabled(useCamera);
+                trial.probe=this instanceof TestActivity && framework && !live && getIntent().getBooleanExtra("probe",false);
                 if (live) {
                     trial.setOnReady(() -> runOnUiThread(() -> {
                         if (fullscreenMode) {
@@ -410,7 +422,8 @@ public class BootActivity extends Activity {
                     active=null;
                     if (fullscreenMode) setFullscreen(false);
                     if (graphics && display.shown>0) status.append("Đã dừng phiên. Ảnh cuối chỉ để xem.\n");
-                    if (framework) status.append((activity ? "ActivityManager đã đăng ký." :
+                    if (live && text.contains("User stopped live session")) status.append("Live session stopped.\n");
+                    else if (framework) status.append((activity ? "ActivityManager đã đăng ký." :
                             server ? "Đã vào system_server." : "Chưa xác nhận system_server.") +
                             (completed ? " Android báo đã khởi động.\n" : " Chưa boot xong.\n"));
                     scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));

@@ -101,7 +101,18 @@ final class Trial {
     private int dispW = 540, dispH = 1080;
     private boolean setupWizard;
     private boolean liveNetwork;
-    private GuestCamera cameraBridge;
+    private GuestDns dns;
+    private Thread audioWorker;
+    private volatile long pcmBytes, nonzeroBytes, playedFrames;
+    boolean probe;
+    private volatile GuestCamera cameraBridge;
+    boolean showCamera() {
+        return interactive && cameraEnabled && inputs.offer(new String[]{"camera"});
+    }
+    void closeCamera() {
+        GuestCamera cam=cameraBridge;
+        if (cam!=null) cam.stop();
+    }
     private boolean cameraEnabled;
     void setCameraEnabled(boolean enabled) { cameraEnabled = enabled; }
 
@@ -168,6 +179,13 @@ final class Trial {
 
     private void dispatchInput(String[] args) throws Exception {
         if (args.length==0 || "__stop__".equals(args[0])) return;
+        if ("camera".equals(args[0])) {
+            closeCamera();
+            cameraBridge=new GuestCamera(ctx,new File(root,"run/user/1000/x8-cam0.shm"));
+            if (cameraBridge.start()) check("open-camera","/system/bin/cmd","activity","start","-n","org.x8lab.camera/.Preview");
+            else log.accept("Camera unavailable");
+            return;
+        }
         // This command runs inside the guest's private Binder session.
         // No host InputManager, shell strings or host shell privileges.
         String[] cmd = new String[args.length+2];
@@ -350,9 +368,33 @@ final class Trial {
             extract("framework.zip",FRAMEWORK);
             extract("services.zip",SERVICES);
             extract("audio.zip",AUDIO);
-            Path memory=new File(root,"system/bin/x8-memory").toPath();
-            Files.copy(new File(lib,"libx8_memory.so").toPath(),memory);
-            Os.chmod(memory.toString(),0755);
+            // The product namespace lacks bionic links in this rootfs. Load the
+            // OEM keyboard as a normal system app to avoid repeated JNI crashes.
+            Path keyboard=root.toPath().resolve("product/app/SogouInput_U_Product");
+            Path systemApps=Files.createDirectories(root.toPath().resolve("system/app"));
+            Files.move(keyboard,systemApps.resolve(keyboard.getFileName()));
+            // A.90 also searches system_ext and Bluetooth-specific policy variants.
+            // Keep all lookups on the emulator's 48 kHz stereo PCM speaker.
+            Path vendorEtc = root.toPath().resolve("vendor/etc");
+            Path primary = vendorEtc.resolve("primary_audio_policy_configuration.xml");
+            String policy = new String(Files.readAllBytes(primary), "UTF-8")
+                    .replace("8000 11025 16000 32000 44100 48000","48000")
+                    .replace("AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO","AUDIO_CHANNEL_OUT_STEREO");
+            Files.write(primary,policy.getBytes("UTF-8"));
+            for (String part : new String[]{"vendor","system_ext","system","odm"}) {
+                Path dst=root.toPath().resolve(part+"/etc");
+                if (!Files.isDirectory(dst)) continue;
+                try (DirectoryStream<Path> paths=Files.newDirectoryStream(dst,"audio_policy_configuration*.xml")) {
+                    for (Path path:paths) {
+                        if (path.equals(vendorEtc.resolve("audio_policy_configuration.xml"))) continue;
+                        Files.copy(vendorEtc.resolve("audio_policy_configuration.xml"),path,StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+                if (!dst.equals(vendorEtc)) for (String n:new String[]{"primary_audio_policy_configuration.xml",
+                        "r_submix_audio_policy_configuration.xml","bluetooth_audio_policy_configuration_7_0.xml",
+                        "audio_policy_volumes.xml","default_volume_tables.xml"})
+                    Files.copy(vendorEtc.resolve(n),dst.resolve(n),StandardCopyOption.REPLACE_EXISTING);
+            }
             Path tinyalsa=new File(root,"vendor/lib64/libtinyalsav2.so").toPath();
             Files.copy(new File(lib,"libx8_tinyalsa.so").toPath(),tinyalsa,StandardCopyOption.REPLACE_EXISTING);
             Os.chmod(tinyalsa.toString(),0644);
@@ -493,6 +535,12 @@ final class Trial {
                 Path jar = new File(root,"system/framework/x8-volumes.jar").toPath();
                 Files.copy(dex,jar);
                 Os.chmod(jar.toString(),0444);
+            }
+            try (InputStream apk=ctx.getAssets().open("x8-camera.apk")) {
+                Path camera=root.toPath().resolve("product/app/X8Camera/X8Camera.apk");
+                Files.createDirectories(camera.getParent());
+                Files.copy(apk,camera);
+                Os.chmod(camera.toString(),0444);
             }
             // APEX directories are staged, with no device-mapper APEX mounts.
             // The empty registry still has to be a valid VINTF input document.
@@ -776,24 +824,42 @@ final class Trial {
                         .setBufferSizeInBytes(Math.max(minBuf, 16384))
                         .setTransferMode(android.media.AudioTrack.MODE_STREAM)
                         .build();
+                if (probe && track.setVolume(0)!=android.media.AudioTrack.SUCCESS) throw new IOException("Cannot mute probe");
                 track.play();
                 byte[] buf = new byte[4096];
-                while (!stopRequested) {
-                    try (FileInputStream in = new FileInputStream(fifo)) {
-                        for (int n; !stopRequested && (n = in.read(buf)) > 0; ) {
-                            track.write(buf, 0, n);
+                // O_RDWR avoids a blocking open when no guest has the output device open.
+                java.io.FileDescriptor fd=Os.open(fifo.getPath(),android.system.OsConstants.O_RDWR |
+                        android.system.OsConstants.O_NONBLOCK | android.system.OsConstants.O_CLOEXEC,0);
+                try {
+                    while (!stopRequested && !Thread.currentThread().isInterrupted()) {
+                        playedFrames=track.getPlaybackHeadPosition() & 0xffffffffL;
+                        int n;
+                        try { n=Os.read(fd,buf,0,buf.length); }
+                        catch (android.system.ErrnoException e) {
+                            if (e.errno!=android.system.OsConstants.EAGAIN) throw e;
+                            Thread.sleep(6);
+                            continue;
                         }
-                    } catch (IOException ignored) {
-                        if (!stopRequested) Thread.sleep(100);
+                        for (int i=0;i<n;i++) if (buf[i]!=0) nonzeroBytes++;
+                        for (int pos=0;pos<n;) {
+                            int sent=track.write(buf,pos,n-pos);
+                            if (sent<=0) throw new IOException("AudioTrack write: "+sent);
+                            pos+=sent;
+                            pcmBytes+=sent;
+                        }
                     }
-                }
-            } catch (Throwable ignored) {
+                } finally { Os.close(fd); }
+            } catch (InterruptedException done) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                android.util.Log.w("X8Audio","PCM receiver stopped",e);
             } finally {
                 if (track != null) {
                     try { track.stop(); track.release(); } catch (Throwable ignored) {}
                 }
             }
         }, "x8-audio-rx");
+        audioWorker=t;
         t.setDaemon(true);
         t.start();
     }
@@ -802,15 +868,14 @@ final class Trial {
         run(graphics,framework,false);
     }
     void run(boolean graphics,boolean framework,boolean live) throws Exception {
-        liveNetwork = live;
+        liveNetwork = live || probe;
         try {
             prepare(graphics,framework,live);
-            if (live) {
+            if (liveNetwork) {
+                dns=new GuestDns();
+                dns.start(new File(root,"dev/socket/dnsproxyd"));
+                if (probe) Files.createFile(new File(root,"run/user/1000/probe").toPath());
                 startAudioBridge(new File(root, "run/user/1000/x8-audio-pcm"));
-                if (cameraEnabled) {
-                    cameraBridge = new GuestCamera(ctx, new File(root, "run/user/1000/x8-cam0.shm"));
-                    if (cameraBridge.start()) log.accept("Camera2 · cầu nối SHM 640×480 sẵn sàng");
-                }
             }
             if (graphics) {
                 File sock = new File(root,"run/user/1000/wayland-0");
@@ -851,7 +916,7 @@ final class Trial {
                             log.accept("Nhiệt độ thiết bị cao, tự động dừng phiên ColorOS.");
                             break;
                         }
-                        if ("stopped".equals(check("zygote-state","/system/bin/getprop","init.svc.zygote"))) break;
+                        if (!interactive && "stopped".equals(check("zygote-state","/system/bin/getprop","init.svc.zygote"))) break;
                         if (!interactive && now-begin>15000 &&
                                 "1".equals(check("boot-state","/system/bin/getprop","sys.boot_completed"))) {
                             String commonTunings =
@@ -873,13 +938,12 @@ final class Trial {
                                     "cmd window dismiss-keyguard ; " + commonTunings;
                             check("guest-setup","/system/bin/sh","-c",setupCmd);
                             check("windows-ready","/system/bin/dumpsys","window","displays");
+                            if (probe) Files.createFile(new File(root,"run/user/1000/probe-go").toPath());
                             interactive=true;
                             startDirectInput(new File(root, "run/user/1000/x8-input"));
                             Runnable cb = onReady;
                             if (cb!=null) cb.run();
                             log.accept("ColorOS đã khởi động. Có thể chạm hoặc vuốt trên màn hình ảo.");
-                        } else if (interactive) {
-                            check("guest-trim","/system/bin/cmd","activity","kill-all");
                         } else if (now-begin>18000) {
                             check("guest-trim","/system/bin/cmd","activity","kill-all");
                         }
@@ -894,13 +958,29 @@ final class Trial {
                 interactive=false;
             } else p.waitFor(graphics ? 9800 : 2300,TimeUnit.MILLISECONDS);
             log.accept("init"+(p.isAlive() ? " alive" : " rc="+p.exitValue()));
+            if (live && stopRequested) {
+                log.accept("User stopped live session");
+                return; // Stop promptly instead of forking a series of diagnostic processes.
+            }
             dump("init");
             String names="ro.product.model ro.build.version.sdk init.svc.servicemanager servicemanager.ready init.svc.logd init.svc.hwservicemanager";
             if (graphics) names+=" ro.hardware.egl ro.hardware.vulkan init.svc.x8-allocator init.svc.x8-composer init.svc.surfaceflinger init.svc.bootanim";
             if (framework) names+=" init.svc.zygote init.svc.x8-volumes init.svc.installd init.svc.system_suspend init.svc.x8-sensors init.svc.x8-health init.svc.x8-audio init.svc.audioserver init.svc.x8-gatekeeper init.svc.gatekeeperd init.svc.x8-keymint init.svc.keystore2 init.svc.media.swcodec ro.sf.lcd_density service.bootanim.exit ro.zygote sys.boot_completed";
-            for (String prop:names.split(" ")) check(prop,"/system/bin/getprop",prop);
+            // One process for all properties. Only log the allowlisted keys.
+            Process snapshot=guest("props",false,"/system/bin/getprop");
+            if (snapshot.waitFor(4,TimeUnit.SECONDS) && snapshot.exitValue()==0) {
+                String propsDump=readFileDirect(new File(work,"props"),1048576);
+                for (String prop:names.split(" ")) {
+                    String prefix="["+prop+"]: [";
+                    for (String line:propsDump.split("\n")) if (line.startsWith(prefix) && line.endsWith("]")) {
+                        log.accept(prop+" rc=0\n"+line.substring(prefix.length(),line.length()-1));
+                        break;
+                    }
+                }
+            } else snapshot.destroyForcibly();
             String result = check("services","/system/bin/service","list");
             if (framework) {
+                check("audio-state","/system/bin/dumpsys","media.audio_flinger");
                 String kernelLog=read("dev/kmsg");
                 for (String service:new String[]{"x8-audio","audioserver"}) {
                     java.util.regex.Matcher audio=java.util.regex.Pattern.compile(
@@ -960,9 +1040,20 @@ final class Trial {
             log.accept(!p.isAlive() || read("dev/kmsg").contains("InitFatalReboot") ?
                     "FAIL · init" : "init còn chạy khi kết thúc phép thử");
         } finally {
-            if (cameraBridge != null) { cameraBridge.stop(); cameraBridge = null; }
-            stop();
-            dispose(work);
+            requestStop();
+            if (dns!=null) { dns.close(); log.accept("DNS replies="+dns.count()); }
+            if (audioWorker!=null) {
+                audioWorker.interrupt();
+                audioWorker.join(1200);
+                log.accept("PCM bytes="+pcmBytes+" nonzero="+nonzeroBytes+" playedFrames="+playedFrames);
+            }
+            try {
+                if (probe) log.accept("Guest probe "+readFileDirect(new File(root,"run/user/1000/probe-result"),256));
+            } finally {
+                closeCamera();
+                stop();
+                dispose(work);
+            }
         }
     }
 }

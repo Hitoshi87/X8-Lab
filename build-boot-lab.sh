@@ -26,8 +26,6 @@ bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/bin"
 wl="$OUT/lib/arm64-v8a/libvine_wl.so"
 "$bin/aarch64-linux-android29-clang" -O2 -fPIE -pie -Wl,-z,max-page-size=16384 \
     boot-lab/check_driver.c -ldl -o "$OUT/lib/arm64-v8a/libdriver_check.so"
-"$bin/aarch64-linux-android29-clang" -O2 -fPIE -pie -Wl,-z,max-page-size=16384 \
-    boot-lab/memory_hints.c -o "$OUT/lib/arm64-v8a/libx8_memory.so"
 "$bin/aarch64-linux-android29-clang" -O2 -fPIC -shared -Wl,-soname,libx8_mapper.so,-z,max-page-size=16384 \
     boot-lab/mapper.c -ldl -o "$OUT/lib/arm64-v8a/libx8_mapper.so"
 "$bin/aarch64-linux-android29-clang" -O2 -fPIC -shared -Wl,-soname,libx8_server.so,-z,max-page-size=16384 \
@@ -44,6 +42,20 @@ if [ ! -s "$wl" ] || [ -n "$(find boot-lab/wayland build-boot-lab.sh -newer "$wl
         boot-lab/wayland/*.cpp -o "$wl"
     "$bin/llvm-strip" "$wl"
 fi
+if ! test -e build/debug.jks; then
+    keytool -genkeypair -alias lab -keystore build/debug.jks -storepass android -keypass android \
+        -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=X8 Lab local test'
+fi
+# The guest camera UI runs as an ordinary APK inside ColorOS.
+mkdir -p "$work/cam" "$work/camdex"
+javac -encoding UTF-8 --release 11 -classpath "$API" -d "$work/cam" boot-lab/camera/*.java
+jar cf "$work/cam.jar" -C "$work/cam" .
+"$BT/d8" --min-api 35 --lib "$API" --output "$work/camdex" "$work/cam.jar"
+"$BT/aapt2" link -o "$work/camera.apk" --manifest boot-lab/camera/AndroidManifest.xml -I "$API" --min-sdk-version 35 --target-sdk-version 35
+(cd "$work/camdex" && zip -q -0 "$work/camera.apk" classes.dex)
+"$BT/zipalign" -f 4 "$work/camera.apk" "$work/camera-aligned.apk"
+"$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --ks-key-alias lab --v4-signing-enabled false \
+    --out "$work/assets/x8-camera.apk" "$work/camera-aligned.apk"
 mkdir -p "$work/guest-classes"
 javac -encoding UTF-8 --release 11 -classpath "$API" -d "$work/guest-classes" boot-lab/guest/*.java
 jar cf "$work/guest.jar" -C "$work/guest-classes" .
@@ -56,17 +68,13 @@ jar cf "$work/code.jar" -C "$work/classes" .
 (cd "$work/dex" && zip -q -0 "$work/base.apk" classes.dex)
 (cd build/boot-local/lib/arm64-v8a
  set --
- for so in tawcroot binderd vine_wl driver_check x8_mapper x8_server x8_offline x8_maps x8_memory x8_tinyalsa; do
+ for so in tawcroot binderd vine_wl driver_check x8_mapper x8_server x8_offline x8_maps x8_tinyalsa; do
      test -s "lib$so.so"
      set -- "$@" "lib/arm64-v8a/lib$so.so"
  done
  cd ../..
  zip -q "$work/base.apk" "$@")
 "$BT/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
-if ! test -e build/debug.jks; then
-    keytool -genkeypair -alias lab -keystore build/debug.jks -storepass android -keypass android \
-        -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=X8 Lab local test'
-fi
 "$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --ks-key-alias lab \
     --v4-signing-enabled false --out "$OUT/X8-Boot-Lab.apk" "$work/aligned.apk"
 "$BT/apksigner" verify "$OUT/X8-Boot-Lab.apk"

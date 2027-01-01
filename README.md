@@ -14,7 +14,7 @@ Bản thử mã nguồn mở chạy một phần ColorOS của OPPO Find X8 nộ
 2. Dùng **Run 60s Diagnostic Trial** để kiểm tra khởi động với dữ liệu tạm. Dùng **Launch OPPO Find X8 (Fullscreen)** để giữ dữ liệu khách giữa các lần chạy. Dừng phiên bằng nút Stop trước khi thoát.
 3. **First-Time Setup** yêu cầu vùng dữ liệu khách trống. **Reset Guest Data** xóa ứng dụng, tệp và cài đặt đã lưu trong ColorOS sau khi bạn xác nhận.
 
-Đây là bản phát triển có quyền mạng. Các tiến trình khách dùng chung UID ứng dụng trên máy chủ. Chỉ thử với dữ liệu giả và APK tin cậy. Không nhập tài khoản cá nhân. Chức năng camera, âm thanh và Internet trong ứng dụng khách còn thử nghiệm. Gói mã nguồn không kèm firmware, ảnh vendor, log riêng hay khóa ký. Không flash các tệp này lên điện thoại.
+Đây là bản phát triển có quyền mạng. Các tiến trình khách dùng chung UID ứng dụng trên máy chủ. Chỉ thử với dữ liệu giả và APK tin cậy. Không nhập tài khoản cá nhân. Để thử camera sau, cấp quyền cho X8 Boot Lab, bật **Enable camera for next session**, mở toàn màn hình rồi bấm **Cam** ở thanh điều hướng. X8 Camera là ứng dụng riêng chạy trong ColorOS. Mạng và âm thanh còn thử nghiệm. Xem [phạm vi và cách kiểm tra](docs/boot-lab.md#kết-nối-âm-thanh-và-camera). Gói mã nguồn không kèm firmware, ảnh vendor, log riêng hay khóa ký. Không flash các tệp này lên điện thoại.
 
 ## Thử bản 0.1.0 trên điện thoại
 

@@ -83,7 +83,9 @@ def main():
     parser.add_argument('mode',choices=['services','graphics','framework'])
     parser.add_argument('--provision',action='store_true',help='install/update the test APK and copy private bundles')
     parser.add_argument('--log',type=Path,help='new local report path, do not publish raw logs')
+    parser.add_argument('--probe',action='store_true',help='probe example.com DNS/TCP and muted audio from the guest')
     a=parser.parse_args()
+    if a.probe and a.mode!='framework': parser.error('use --probe with framework')
     if a.log and a.log.exists(): raise SystemExit('Choose an unused report filename')
     def adb(*args,src=None,strict=True):
         proc=subprocess.run(['adb','-s',a.target,*args],stdin=src,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240)
@@ -111,7 +113,7 @@ def main():
             app('mv',dest+'.part',dest)
     previous=app('head','-1','files/report.txt',strict=False)
     result=shell('am','start','-W','-S','-n',PKG+'/.TestActivity','--ez','init',
-                 str(a.mode!='services').lower(),'--ez','framework',str(a.mode=='framework').lower())
+                 str(a.mode!='services').lower(),'--ez','framework',str(a.mode=='framework').lower(),'--ez','probe',str(a.probe).lower())
     if 'Status: ok' not in result: raise SystemExit('Activity did not start')
     until=time.monotonic()+150
     while time.monotonic()<until:
@@ -126,9 +128,12 @@ def main():
     if a.log:
         with a.log.open('x') as out: out.write(report)
     checks=classify(report,a.mode)
+    if a.probe:
+        checks.update(network=bool(re.search(r'^Guest probe dns=[1-9]\d* tcp=connected',report,re.M)),
+                      pcm=bool(re.search(r'^PCM bytes=[1-9]\d* nonzero=[1-9]\d* playedFrames=[1-9]',report,re.M)))
     print(' '.join(k+'='+('PASS' if v else 'FAIL') for k,v in checks.items()))
     for line in report.splitlines():
-        if line.startswith(('Wayland frames=','Display varied=','Found ','ERROR ','FAIL ·','STOP ·')): print(line[:150])
+        if line.startswith(('DNS replies=', 'PCM bytes=', 'Guest probe ', 'Wayland frames=','Display varied=','Found ','ERROR ','FAIL ·','STOP ·')): print(line[:150])
     if a.mode=='framework' and not all(checks.values()):
         fatal=re.search(r'^E/AndroidRuntime\( *(\d+)\): \*\*\* FATAL EXCEPTION IN SYSTEM PROCESS',report,re.M)
         if fatal:
