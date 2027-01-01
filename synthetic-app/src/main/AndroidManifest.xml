@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.x8lab.smrunner"
+    android:versionCode="1" android:versionName="0.1.0-synthetic">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
+    <application android:allowBackup="false" android:extractNativeLibs="true"
+        android:label="X8 Synthetic Runner" android:icon="@drawable/icon"
+        android:theme="@style/SyntheticLab">
+        <activity android:name=".SyntheticActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

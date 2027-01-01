@@ -1,0 +1,195 @@
+# Only used by the optional developer framework test.
+on property:servicemanager.ready=true
+    # Preserve the original guest directories before Zygote installs a
+    # per-process view of /data. All mounts are private tawcroot entries.
+    mount none /data/data /data_mirror/data_ce/null/0 bind rec
+    mount none /data/user_de /data_mirror/data_de/null bind rec
+    mount none /data/misc_ce /data_mirror/misc_ce/null bind rec
+    mount none /data/misc_de /data_mirror/misc_de/null bind rec
+    mount none /data/storage_area /data_mirror/storage_area bind rec
+    mount none /data/misc/profiles/cur /data_mirror/cur_profiles bind rec
+    mount none /data/misc/profiles/ref /data_mirror/ref_profiles bind rec
+    start x8-volumes
+    start x8-memory
+    start installd
+    start system_suspend
+    start x8-health
+    start x8-keymint
+    start keystore2
+    start x8-gatekeeper
+    start gatekeeperd
+    start mmlistservice
+    start mediametrics
+    start x8-audio
+    start audioserver
+    start x8-camera
+    start cameraserver
+    start zygote
+
+service media.swcodec /apex/com.android.media.swcodec/bin/mediaswcodec
+    user mediacodec
+    group camera drmrpc mediadrm
+    setenv LD_LIBRARY_PATH /apex/com.android.media.swcodec/lib64:/system/lib64:/system_ext/lib64
+    seclabel u:r:mediacodec:s0
+    oneshot
+
+service x8-keymint /vendor/bin/hw/android.hardware.security.keymint-service
+    user nobody
+    seclabel u:r:hal_keymint_default:s0
+    oneshot
+
+service keystore2 /system/bin/keystore2 /data/misc/keystore
+    user keystore
+    group keystore readproc log
+    seclabel u:r:keystore:s0
+    oneshot
+
+service x8-gatekeeper /vendor/bin/hw/android.hardware.gatekeeper@1.0-service.software
+    user system
+    group system
+    seclabel u:r:hal_gatekeeper_default:s0
+    oneshot
+
+service gatekeeperd /system/bin/gatekeeperd /data/misc/gatekeeper
+    user system
+    group system
+    seclabel u:r:gatekeeperd:s0
+    oneshot
+
+service mmlistservice /system_ext/bin/mmlistservice
+    user root
+    group root audio media graphics
+    seclabel u:r:mmlistservice:s0
+    oneshot
+
+service mediametrics /system/bin/mediametrics
+    user media
+    group media
+    seclabel u:r:mediametrics:s0
+    oneshot
+
+service storaged /system/bin/storaged
+    user root
+    group package_info
+    seclabel u:r:storaged:s0
+    oneshot
+
+service x8-memory /system/bin/x8-memory
+    user lmkd
+    group lmkd system
+    socket lmkd seqpacket 0660 system system
+    seclabel u:r:lmkd:s0
+    oneshot
+
+service x8-audio /vendor/bin/hw/android.hardware.audio.service
+    writepid /data/local/tmp/x8-audio.pid
+    user audioserver
+    group audio system media
+    seclabel u:r:hal_audio_default:s0
+    stdio_to_kmsg
+    oneshot
+
+service audioserver /system/bin/audioserver
+    writepid /data/local/tmp/audioserver.pid
+    user audioserver
+    group audio system media
+    seclabel u:r:audioserver:s0
+    stdio_to_kmsg
+    oneshot
+
+service x8-camera /vendor/bin/hw/android.hardware.camera.provider.ranchu
+    user cameraserver
+    group audio camera input drmrpc
+    seclabel u:r:hal_camera_default:s0
+    stdio_to_kmsg
+    oneshot
+
+service cameraserver /system/bin/cameraserver
+    user cameraserver
+    group audio camera input drmrpc
+    seclabel u:r:cameraserver:s0
+    stdio_to_kmsg
+    oneshot
+
+service system_suspend /system/bin/hw/android.system.suspend-service
+    user system
+    group system wakelock
+    seclabel u:r:system_suspend:s0
+    stdio_to_kmsg
+    oneshot
+
+service x8-sensors /vendor/bin/hw/android.hardware.sensors@1.0-service.waydroid
+    user system
+    group system
+    seclabel u:r:hal_sensors_default:s0
+    stdio_to_kmsg
+    oneshot
+
+service x8-health /vendor/bin/hw/android.hardware.health-service.example
+    user system
+    group system
+    seclabel u:r:hal_health_default:s0
+    stdio_to_kmsg
+    oneshot
+
+service x8-light /vendor/bin/hw/android.hardware.light@2.0-service.waydroid
+    user system
+    group system
+    seclabel u:r:hal_light_default:s0
+    stdio_to_kmsg
+    oneshot
+
+service x8-power /vendor/bin/hw/android.hardware.power@1.0-service.waydroid
+    user system
+    group system
+    seclabel u:r:hal_power_default:s0
+    stdio_to_kmsg
+    oneshot
+
+service idmap2d /system/bin/idmap2d
+    interface aidl idmap
+    user system
+    group system
+    seclabel u:r:idmap:s0
+    oneshot
+
+service artd /apex/com.android.art/bin/artd
+    interface aidl artd
+    setenv LD_LIBRARY_PATH /apex/com.android.art/lib64:/system/lib64:/system_ext/lib64
+    user root
+    group system
+    seclabel u:r:artd:s0
+    oneshot
+
+service installd /system/bin/installd
+    interface aidl installd
+    user root
+    group system
+    seclabel u:r:installd:s0
+    stdio_to_kmsg
+    oneshot
+
+# Use normal JNI preload with deferred GL initialization.
+service zygote /system/bin/app_process64 -Xzygote /system/bin --zygote --start-system-server --socket-name=zygote
+    class main
+    user root
+    group root readproc reserved_disk
+    socket zygote stream 660 root system
+    socket usap_pool_primary stream 660 root system
+    seclabel u:r:zygote:s0
+    setenv LD_LIBRARY_PATH /system/lib64:/system_ext/lib64:/apex/com.android.art/lib64:/apex/com.android.i18n/lib64:/apex/com.android.os.statsd/lib64:/apex/com.android.conscrypt/lib64:/apex/com.android.media/lib64:/apex/com.android.tethering/lib64:/apex/com.android.resolv/lib64:/apex/com.android.permission/lib64:/apex/com.android.adbd/lib64:/apex/com.android.sdkext/lib64:/apex/com.android.tzdata/lib64:/apex/com.android.mediaprovider/lib64:/apex/com.android.appsearch/lib64:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw
+    stdio_to_kmsg
+    oneshot
+
+# A read-only model for the disposable user directory. No real vold.
+service x8-volumes /system/bin/app_process64 /system/bin org.x8lab.guest.VirtualVolumes
+    interface aidl vold
+    interface aidl apexservice
+    user system
+    group system
+    setenv X8_GUEST_VOLUMES private
+    setenv CLASSPATH /system/framework/x8-volumes.jar:/system/framework/services.jar
+    setenv LD_LIBRARY_PATH /system/lib64:/system_ext/lib64:/apex/com.android.art/lib64:/apex/com.android.i18n/lib64:/apex/com.android.os.statsd/lib64:/apex/com.android.conscrypt/lib64:/apex/com.android.media/lib64:/apex/com.android.tethering/lib64:/apex/com.android.resolv/lib64:/apex/com.android.permission/lib64:/apex/com.android.adbd/lib64:/apex/com.android.sdkext/lib64:/apex/com.android.tzdata/lib64:/apex/com.android.mediaprovider/lib64:/apex/com.android.appsearch/lib64:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw
+    seclabel u:r:system_server:s0
+    stdio_to_kmsg
+    oneshot

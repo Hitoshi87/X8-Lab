@@ -1,0 +1,36 @@
+on property:servicemanager.ready=true
+    start x8-allocator
+    start x8-composer
+    start surfaceflinger
+
+service x8-allocator /vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+    user system
+    group graphics drmrpc
+    seclabel u:r:hal_graphics_allocator_default:s0
+    oneshot
+    stdio_to_kmsg
+
+service x8-composer /vendor/bin/hw/android.hardware.graphics.composer@2.1-service
+    setenv LD_PRELOAD /system/lib64/libhidlbase.so:/system/lib64/libx8_mapper.so
+    user system
+    group graphics drmrpc
+    seclabel u:r:hal_graphics_composer_default:s0
+    oneshot
+    stdio_to_kmsg
+
+service surfaceflinger /system/bin/surfaceflinger
+    setenv LD_LIBRARY_PATH /system/lib64:/system_ext/lib64:/system/apex/com.android.os.statsd/lib64:/system/apex/com.android.i18n/lib64:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw
+    stdio_to_kmsg
+    user system
+    group graphics drmrpc readproc system
+    capabilities SYS_NICE
+    seclabel u:r:surfaceflinger:s0
+    oneshot
+
+service bootanim /system/bin/bootanimation
+    user system
+    group graphics audio media
+    seclabel u:r:bootanim:s0
+    disabled
+    oneshot
+    stdio_to_kmsg
