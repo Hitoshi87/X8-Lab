@@ -106,8 +106,11 @@ final class Trial {
     private volatile long pcmBytes, nonzeroBytes, playedFrames;
     boolean probe;
     private volatile GuestCamera cameraBridge;
-    boolean showCamera() {
-        return interactive && cameraEnabled && inputs.offer(new String[]{"camera"});
+    boolean showCheck() {
+        return interactive && inputs.offer(new String[]{"check"});
+    }
+    boolean showCamera(boolean front) {
+        return interactive && cameraEnabled && inputs.offer(new String[]{"camera",front ? "front" : "rear"});
     }
     void closeCamera() {
         GuestCamera cam=cameraBridge;
@@ -179,10 +182,15 @@ final class Trial {
 
     private void dispatchInput(String[] args) throws Exception {
         if (args.length==0 || "__stop__".equals(args[0])) return;
+        if ("check".equals(args[0])) {
+            closeCamera();
+            check("open-check","/system/bin/cmd","activity","start","-n","org.x8lab.camera/.Check");
+            return;
+        }
         if ("camera".equals(args[0])) {
             closeCamera();
             cameraBridge=new GuestCamera(ctx,new File(root,"run/user/1000/x8-cam0.shm"));
-            if (cameraBridge.start()) check("open-camera","/system/bin/cmd","activity","start","-n","org.x8lab.camera/.Preview");
+            if (cameraBridge.start("front".equals(args[1]))) check("open-camera","/system/bin/cmd","activity","start","-f","0x10008000","-n","org.x8lab.camera/.Preview");
             else log.accept("Camera unavailable");
             return;
         }
@@ -265,9 +273,6 @@ final class Trial {
             Process mka = new ProcessBuilder("/system/bin/mkfifo", new File(runUser, "x8-audio-pcm").getPath()).start();
             mka.waitFor(1000, TimeUnit.MILLISECONDS);
         } catch (Exception ignored) {}
-        if (liveNetwork) {
-            Files.write(new File(runUser, "x8-net-online").toPath(), "1\n".getBytes("UTF-8"));
-        }
         Files.write(new File(root, "system/etc/resolv.conf").toPath(),
                 "nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes("UTF-8"));
         File tmp = new File(root, "tmp");
@@ -376,10 +381,16 @@ final class Trial {
             extract("framework.zip",FRAMEWORK);
             extract("services.zip",SERVICES);
             extract("audio.zip",AUDIO);
+            for (String dir:new String[]{"product/app/SmartSideBar","system/priv-app/LocalTransport",
+                    "product/app/SogouInput_U_Product","system_ext/priv-app/GlobalSearch",
+                    "system_ext/app/WallpaperChooser"}) {
+                File optional=new File(root,dir);
+                if (optional.isDirectory()) deleteTree(optional);
+            }
             // Product class loaders lack bionic links in this minimal rootfs.
             // Keep the original APKs together in the guest system app namespace.
             Path systemApps=Files.createDirectories(root.toPath().resolve("system/app"));
-            for (String app:new String[]{"SogouInput_U_Product","Browser","WebViewGoogle64CN","TrichromeLibrary64CN"}) {
+            for (String app:new String[]{"Browser","WebViewGoogle64CN","TrichromeLibrary64CN"}) {
                 Files.move(root.toPath().resolve("product/app/"+app),systemApps.resolve(app));
             }
             // A.90 also searches system_ext and Bluetooth-specific policy variants.
@@ -544,6 +555,12 @@ final class Trial {
                 Path jar = new File(root,"system/framework/x8-volumes.jar").toPath();
                 Files.copy(dex,jar);
                 Os.chmod(jar.toString(),0444);
+            }
+            try (InputStream ime=ctx.getAssets().open("x8-keyboard.apk")) {
+                Path dest=root.toPath().resolve("system/app/X8Keyboard/X8Keyboard.apk");
+                Files.createDirectories(dest.getParent());
+                Files.copy(ime,dest);
+                Os.chmod(dest.toString(),0444);
             }
             try (InputStream apk=ctx.getAssets().open("x8-camera.apk")) {
                 Path camera=root.toPath().resolve("product/app/X8Camera/X8Camera.apk");
@@ -785,6 +802,32 @@ final class Trial {
         log.accept(name+" rc="+p.exitValue()+"\n"+txt);
         return p.exitValue()==0 ? txt : "";
     }
+    private android.content.ServiceConnection runtime;
+    private void startRuntime(File sock) throws Exception {
+        android.os.Message start=android.os.Message.obtain();
+        start.getData().putStringArray("display",new String[]{"vine_wl","--socket",sock.getPath(),
+                "--vinefb",work+"/vinefb","--create",dispW+"x"+dispH,"--input",work+"/input"});
+        start.getData().putStringArray("broker",new String[]{"binderd","--timeout","0",ipc.getPath()});
+        android.content.ServiceConnection connection=new android.content.ServiceConnection() {
+            boolean sent;
+            public void onServiceConnected(android.content.ComponentName name,android.os.IBinder binder) {
+                if (sent || stopRequested) return;
+                sent=true;
+                try { new android.os.Messenger(binder).send(start); }
+                catch (android.os.RemoteException e) { requestStop(); }
+            }
+            public void onServiceDisconnected(android.content.ComponentName name) { requestStop(); }
+        };
+        if (!ctx.bindService(new android.content.Intent(ctx,RuntimeService.class),connection,Context.BIND_AUTO_CREATE))
+            throw new IOException("Cannot bind display and broker");
+        runtime=connection;
+        File ready=new File(ipc,"ready");
+        for (int i=0;i<200 && !stopRequested;i++) {
+            if (ready.isFile() && sock.exists()) return;
+            Thread.sleep(25);
+        }
+        throw new IOException("Runtime service unavailable");
+    }
     private void stop() throws Exception {
         Collections.reverse(processes);
         for (Process p : processes) if (p.isAlive()) {
@@ -881,32 +924,33 @@ final class Trial {
         try {
             prepare(graphics,framework,live);
             if (liveNetwork) {
-                dns=new GuestDns();
+                dns=new GuestDns(ctx,new File(root,"run/user/1000/x8-net-online"));
                 dns.start(new File(root,"dev/socket/dnsproxyd"));
                 if (probe) Files.createFile(new File(root,"run/user/1000/probe").toPath());
                 startAudioBridge(new File(root, "run/user/1000/x8-audio-pcm"));
             }
             if (graphics) {
                 File sock = new File(root,"run/user/1000/wayland-0");
-                Process wayland = start("wayland",Arrays.asList(lib+"/libvine_wl.so","--socket",sock.getPath(),
-                        "--vinefb",work+"/vinefb","--create",dispW+"x"+dispH,"--input",work+"/input"));
-                for (int i=0; i<80 && wayland.isAlive() && !sock.exists(); i++) Thread.sleep(25);
-                if (!wayland.isAlive() || !sock.exists()) {
-                    dump("wayland");
-                    throw new IOException("Không tạo được socket Wayland");
+                if (live) startRuntime(sock);
+                else {
+                    Process wayland = start("wayland",Arrays.asList(lib+"/libvine_wl.so","--socket",sock.getPath(),
+                            "--vinefb",work+"/vinefb","--create",dispW+"x"+dispH,"--input",work+"/input"));
+                    for (int i=0; i<80 && wayland.isAlive() && !sock.exists(); i++) Thread.sleep(25);
+                    if (!wayland.isAlive() || !sock.exists()) {
+                        dump("wayland");
+                        throw new IOException("Không tạo được socket Wayland");
+                    }
                 }
                 log.accept("Wayland · " + dispW + " × " + dispH);
                 display.accept(new File(work,"vinefb"));
             }
-            List<String> brokerCmd = new ArrayList<>(Arrays.asList(lib+"/libbinderd.so","-v"));
-            if (live) { brokerCmd.add("--timeout"); brokerCmd.add("0"); }
-            else { brokerCmd.add("--timeout"); brokerCmd.add("95"); }
-            brokerCmd.add(ipc.getPath());
-            Process broker = start("broker",brokerCmd);
-            for (int i=0; i<100 && broker.isAlive() && !new File(ipc,"ready").isFile(); i++) Thread.sleep(20);
-            if (!broker.isAlive() || !new File(ipc,"ready").isFile()) {
-                dump("broker");
-                throw new IOException("binderd chưa sẵn sàng");
+            if (!live) {
+                Process broker=start("broker",Arrays.asList(lib+"/libbinderd.so","-v","--timeout","95",ipc.getPath()));
+                for (int i=0; i<100 && broker.isAlive() && !new File(ipc,"ready").isFile(); i++) Thread.sleep(20);
+                if (!broker.isAlive() || !new File(ipc,"ready").isFile()) {
+                    dump("broker");
+                    throw new IOException("binderd chưa sẵn sàng");
+                }
             }
             log.accept("Binder · private ready");
             Process p = guest("init",true,"/system/bin/init","second_stage");
@@ -937,7 +981,6 @@ final class Trial {
                                     "cmd settings put global animator_duration_scale 0.5 && " +
                                     "cmd settings put global disable_window_blurs 1 && " +
                                     "cmd settings put global activity_manager_constants max_cached_processes=0,max_empty_time_millis=2000 && " +
-                                    "cmd device_config put activity_manager max_cached_processes 0 && " +
                                     "cmd input keyevent 224 && " +
                                     "cmd activity kill-all";
                             String setupCmd = setupWizard ? commonTunings :
@@ -953,7 +996,7 @@ final class Trial {
                             Runnable cb = onReady;
                             if (cb!=null) cb.run();
                             log.accept("ColorOS đã khởi động. Có thể chạm hoặc vuốt trên màn hình ảo.");
-                        } else if (now-begin>18000) {
+                        } else if (!interactive && now-begin>18000) {
                             check("guest-trim","/system/bin/cmd","activity","kill-all");
                         }
                         poll=now+(interactive ? (live ? 5000 : 3500) : 4500);
@@ -1060,7 +1103,7 @@ final class Trial {
                 if (probe) log.accept("Guest probe "+readFileDirect(new File(root,"run/user/1000/probe-result"),256));
             } finally {
                 closeCamera();
-                stop();
+                try { stop(); } finally { if (runtime!=null) ctx.unbindService(runtime); }
                 dispose(work);
             }
         }

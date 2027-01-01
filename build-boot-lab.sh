@@ -18,11 +18,10 @@ manifest=boot-lab/AndroidManifest.xml
 output="$OUT/X8-Boot-Lab.apk"
 case "${1:-}" in
     --standalone)
-        output="${X8_OUTPUT:-$OUT/X8-Lab-0.2.1-arm64.apk}"
+        output="${X8_OUTPUT:-$OUT/X8-Lab-0.2.2-arm64.apk}"
         manifest="$work/AndroidManifest.xml"
         sed -e 's/android:debuggable="true"/android:debuggable="false"/' \
-            -e 's/android:versionCode="2"/android:versionCode="3"/' \
-            -e 's/0.2.0-dev/0.2.1/' -e '/<activity android:name=".TestActivity"/d' boot-lab/AndroidManifest.xml > "$manifest"
+            -e 's/0.2.2-dev/0.2.2/' -e '/<activity android:name=".TestActivity"/d' boot-lab/AndroidManifest.xml > "$manifest"
         ;;
     "") ;;
     *) echo 'Usage: sh build-boot-lab.sh [--standalone]' >&2; exit 2 ;;
@@ -55,20 +54,38 @@ if [ ! -s "$wl" ] || [ -n "$(find boot-lab/wayland build-boot-lab.sh -newer "$wl
         boot-lab/wayland/*.cpp -o "$wl"
     "$bin/llvm-strip" "$wl"
 fi
+# Live display and broker share one Android-managed service process.
+"$bin/aarch64-linux-android29-clang" -O2 -fPIC -DX8_BOOT_LAB -DX8_BOUND_RUNTIME -Dmain=x8_broker \
+    -Inative/tawcroot/include -c native/tawcroot/binderd/binderd.c -o "$work/broker.o"
+"$bin/aarch64-linux-android29-clang++" -std=c++17 -O2 -DNDEBUG -D_FILE_OFFSET_BITS=64 \
+    -DX8_BOUND_RUNTIME -Dmain=x8_display -fPIC -shared -static-libstdc++ -Wl,-z,max-page-size=16384 \
+    boot-lab/runtime.cpp boot-lab/wayland/*.cpp "$work/broker.o" -o "$OUT/lib/arm64-v8a/libx8_runtime.so"
+"$bin/llvm-strip" "$OUT/lib/arm64-v8a/libx8_runtime.so"
 if ! test -e build/debug.jks; then
     keytool -genkeypair -alias lab -keystore build/debug.jks -storepass android -keypass android \
         -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=X8 Lab local test'
 fi
 # The guest camera UI runs as an ordinary APK inside ColorOS.
-mkdir -p "$work/cam" "$work/camdex"
-javac -encoding UTF-8 --release 11 -classpath "$API" -d "$work/cam" boot-lab/camera/*.java
-jar cf "$work/cam.jar" -C "$work/cam" .
-"$BT/d8" --min-api 35 --lib "$API" --output "$work/camdex" "$work/cam.jar"
-"$BT/aapt2" link -o "$work/camera.apk" --manifest boot-lab/camera/AndroidManifest.xml -I "$API" --min-sdk-version 35 --target-sdk-version 35
-(cd "$work/camdex" && zip -q -0 "$work/camera.apk" classes.dex)
-"$BT/zipalign" -f 4 "$work/camera.apk" "$work/camera-aligned.apk"
+build_guest_app() {
+app=$1
+mkdir -p "$work/${app}" "$work/${app}dex"
+if test "$app" = keyboard; then
+    "$BT/aapt2" compile --dir boot-lab/keyboard/res -o "$work/keys.zip"
+    set -- "$work/keys.zip"
+else
+    set --
+fi
+javac -encoding UTF-8 --release 11 -classpath "$API" -d "$work/${app}" boot-lab/$app/*.java
+jar cf "$work/${app}.jar" -C "$work/${app}" .
+"$BT/d8" --min-api 35 --lib "$API" --output "$work/${app}dex" "$work/${app}.jar"
+"$BT/aapt2" link -o "$work/${app}.apk" --manifest boot-lab/$app/AndroidManifest.xml -I "$API" --min-sdk-version 35 --target-sdk-version 35 "$@"
+(cd "$work/${app}dex" && zip -q -0 "$work/${app}.apk" classes.dex)
+"$BT/zipalign" -f 4 "$work/${app}.apk" "$work/${app}-aligned.apk"
 "$BT/apksigner" sign --ks build/debug.jks --ks-pass pass:android --ks-key-alias lab --v4-signing-enabled false \
-    --out "$work/assets/x8-camera.apk" "$work/camera-aligned.apk"
+    --out "$work/assets/x8-$app.apk" "$work/${app}-aligned.apk"
+}
+build_guest_app camera
+build_guest_app keyboard
 mkdir -p "$work/guest-classes"
 javac -encoding UTF-8 --release 11 -classpath "$API" -d "$work/guest-classes" boot-lab/guest/*.java
 jar cf "$work/guest.jar" -C "$work/guest-classes" .
@@ -81,7 +98,7 @@ jar cf "$work/code.jar" -C "$work/classes" .
 (cd "$work/dex" && zip -q -0 "$work/base.apk" classes.dex)
 (cd build/boot-local/lib/arm64-v8a
  set --
- for so in tawcroot binderd vine_wl driver_check x8_mapper x8_server x8_offline x8_maps x8_tinyalsa; do
+ for so in tawcroot binderd vine_wl x8_runtime driver_check x8_mapper x8_server x8_offline x8_maps x8_tinyalsa; do
      test -s "lib$so.so"
      set -- "$@" "lib/arm64-v8a/lib$so.so"
  done

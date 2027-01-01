@@ -3,6 +3,7 @@
  * AudioTrack via /run/user/1000/x8-audio-pcm FIFO without touching host ALSA. */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,6 +85,9 @@ int pcm_writei(struct pcm *pcm, const void *data, unsigned int frame_count) {
     if (pcm->fd >= 0) {
         const uint8_t *buf = (const uint8_t *)data;
         size_t off = 0;
+        /* Back pressure from AudioTrack is normal. Bound the wait so Stop
+         * and a stalled receiver cannot hang the guest mixer. */
+        int waits = 0;
         while (off < bytes) {
             ssize_t w = write(pcm->fd, buf + off, bytes - off);
             if (w > 0) {
@@ -91,7 +95,9 @@ int pcm_writei(struct pcm *pcm, const void *data, unsigned int frame_count) {
             } else if (w < 0 && errno == EINTR) {
                 continue;
             } else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                usleep(2000);
+                struct pollfd out = { .fd = pcm->fd, .events = POLLOUT };
+                if (++waits <= 3 && poll(&out, 1, 12) > 0 && (out.revents & POLLOUT))
+                    continue;
                 break;
             } else {
                 close(pcm->fd);

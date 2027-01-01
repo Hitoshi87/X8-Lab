@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.x8lab.camera"
-    android:versionCode="1" android:versionName="1">
+    android:versionCode="2" android:versionName="2">
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="X8 Camera" android:icon="@android:drawable/ic_menu_camera"
         android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <activity android:name=".Check" android:label="X8 Check" android:exported="true"/>
         <activity android:name=".Preview" android:screenOrientation="portrait" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

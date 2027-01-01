@@ -95,10 +95,12 @@ int main(int argc, char** argv) {
         fprintf(stderr, "vine_wl: %s\n", error.c_str());
         return 1;
     }
+#ifndef X8_BOUND_RUNTIME
     g_server = &server;
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     signal(SIGPIPE, SIG_IGN);
+#endif
     fprintf(stderr, "vine_wl: serving %ux%u at %u Hz on %s\n", sink.width(), sink.height(), refresh, socket_path.c_str());
     const bool ok = server.run();
     fprintf(stderr, "vine_wl: stopped after %llu frames\n", (unsigned long long)server.frames());

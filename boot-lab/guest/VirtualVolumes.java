@@ -115,6 +115,24 @@ public final class VirtualVolumes extends Binder {
         } catch (ReflectiveOperationException | LinkageError e) {
             Log.e("X8Trigger","Cannot register test HAL",e);
         }
+        // Guest ActivityManager only. Ask it to release cached processes.
+        new Thread(() -> {
+            try {
+                IBinder activity=(IBinder)Class.forName("android.os.ServiceManager")
+                        .getMethod("waitForService",String.class).invoke(null,"activity");
+                Object am=Class.forName("android.app.IActivityManager$Stub")
+                        .getMethod("asInterface",IBinder.class).invoke(null,activity);
+                Class<?> api=Class.forName("android.app.IActivityManager");
+                Method trim=api.getMethod("killAllBackgroundProcesses");
+                Log.i(TAG,"Guest cache trimming ready");
+                while (activity.isBinderAlive()) {
+                    android.os.SystemClock.sleep(6000);
+                    trim.invoke(am);
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Log.w(TAG,"Cannot trim the guest cache",e);
+            }
+        },"x8-cache").start();
         GuestInput.start();
         BridgeProbe.start();
         Looper.loop();

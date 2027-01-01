@@ -126,11 +126,22 @@ public class BootActivity extends Activity {
         navBar.addView(navBtn("▢", v -> sendGuestKey(187)), new LinearLayout.LayoutParams(0, -2, 1));
         navBar.addView(navBtn("Cam", v -> {
             Trial t=active;
-            if (t==null || !t.showCamera())
-                Toast.makeText(this,"Enable camera before launching ColorOS and wait for Home.",Toast.LENGTH_SHORT).show();
+            if (t==null) return;
+            new android.app.AlertDialog.Builder(this).setTitle("X8 Camera")
+                    .setItems(new String[]{"Rear camera","Front camera","Close camera"},(dialog,which) -> {
+                        if (t!=active) return;
+                        if (which==2) t.closeCamera();
+                        else if (!t.showCamera(which==1))
+                            Toast.makeText(this,"Enable camera before launching ColorOS and wait for Home.",Toast.LENGTH_SHORT).show();
+                    }).show();
         }), new LinearLayout.LayoutParams(0,-2,1));
         navBar.addView(navBtn("APK", v -> pickApk()), new LinearLayout.LayoutParams(0, -2, 0.9f));
-        navBar.addView(navBtn("Log", v -> toggleLog()), new LinearLayout.LayoutParams(0, -2, 0.9f));
+        navBar.addView(navBtn("More", v -> new android.app.AlertDialog.Builder(this)
+                .setItems(new String[]{"Test network and audio","Show or hide log"},(dialog,which) -> {
+                    if (which==1) toggleLog();
+                    else if (active==null || !active.showCheck())
+                        Toast.makeText(this,"Wait for ColorOS Home",Toast.LENGTH_SHORT).show();
+                }).show()), new LinearLayout.LayoutParams(0, -2, 0.9f));
         navBar.addView(navBtn("■ Stop", v -> stopGuest()), new LinearLayout.LayoutParams(0, -2, 1.2f));
         navBar.setVisibility(View.GONE);
         rootLayout.addView(navBar, new LinearLayout.LayoutParams(-1, -2));
@@ -143,6 +154,7 @@ public class BootActivity extends Activity {
         Button b = new Button(this);
         b.setText(label);
         b.setTextSize(14);
+        b.setPadding(0,0,0,0);
         b.setAllCaps(false);
         b.setTextColor(0xffd8f3eb);
         b.setBackgroundColor(0xff18262b);

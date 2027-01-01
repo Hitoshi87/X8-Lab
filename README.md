@@ -8,13 +8,13 @@ Tải một APK khoảng 2,09 GB, cài đặt, mở **X8 Boot Lab** và chọn *
 
 Để tự tạo APK gộp, chuẩn bị bốn gói theo [hướng dẫn](docs/boot-lab.md) và chạy `sh build-boot-lab.sh --standalone`. Lệnh mặc định vẫn tạo bản debug không kèm firmware. Các tệp nhị phân của bên thứ ba trong bản gộp chịu điều khoản riêng.
 
-Bản thử mã nguồn mở chạy một phần ColorOS của OPPO Find X8 nội địa Trung Quốc trong ứng dụng Android ARM64. Phiên bản 0.1.0 chạy shell thật của ROM, đọc hai tệp thuộc tính và kiểm tra Binder riêng giữa hai tiến trình. Để thử màn hình chính, dùng ứng dụng riêng **[X8 Boot Lab 0.2.0-dev](docs/boot-lab.md)**.
+Bản thử mã nguồn mở chạy một phần ColorOS của OPPO Find X8 nội địa Trung Quốc trong ứng dụng Android ARM64. Phiên bản 0.1.0 chạy shell thật của ROM, đọc hai tệp thuộc tính và kiểm tra Binder riêng giữa hai tiến trình. Để thử màn hình chính, dùng ứng dụng riêng **[X8 Boot Lab 0.2.2-dev](docs/boot-lab.md)**.
 
 [Phân tích Droidmony và thiết kế](docs/architecture.md) · [Kết quả kiểm thử](docs/testing.md) · [47 phân vùng](docs/partitions.tsv) · [Đóng góp](CONTRIBUTING.md)
 
 <img src="docs/emulator.png" alt="X8 Lab trên trình giả lập Android 15, shell và Binder đã chạy" width="315">
 
-## Nhánh thử nghiệm 0.2.0-dev
+## Nhánh thử nghiệm 0.2.2-dev
 
 [X8 Boot Lab](docs/boot-lab.md) đã vào **màn hình chính ColorOS 15 của Find X8 PKB110 bản Trung Quốc** trên Sony Xperia 5 V (SO-53D) và máy ảo ARM64, cùng chạy Android 15, trang nhớ 4 KiB. Máy khách tự báo `sys.boot_completed=1`. Ứng dụng dùng các thành phần chọn lọc từ A.90 cùng đồ họa phần mềm. Một số dịch vụ phần cứng được mô phỏng.
 

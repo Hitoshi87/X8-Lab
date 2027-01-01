@@ -40,7 +40,7 @@ final class GuestCamera {
         this.shmFile = shmFile;
     }
 
-    synchronized boolean start() {
+    synchronized boolean start(boolean front) {
         if (closed) return false;
         if (ctx.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
             return false;
@@ -50,7 +50,7 @@ final class GuestCamera {
             String camId = null;
             for (String id : cm.getCameraIdList()) {
                 Integer facing = cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
-                if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) { camId = id; break; }
+                if (facing != null && facing == (front ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK)) { camId = id; break; }
             }
 
             if (camId == null) return false;
@@ -66,6 +66,7 @@ final class GuestCamera {
                 shm.putInt(8, W);
                 shm.putInt(12, H);
                 shm.putInt(20,orientation==null ? 0 : orientation);
+                shm.putInt(32,front ? 1 : 0);
                 shm.putInt(16, 0);         // seq
             }
 
@@ -114,8 +115,8 @@ final class GuestCamera {
                                 }, handler);
                     } catch (Exception ignored) {stop();}
                 }
-                @Override public void onDisconnected(CameraDevice cam) { stop(); }
-                @Override public void onError(CameraDevice cam, int err) { stop(); }
+                @Override public void onDisconnected(CameraDevice cam) { cam.close(); stop(); }
+                @Override public void onError(CameraDevice cam, int err) { cam.close(); stop(); }
             }, handler);
             return true;
         } catch (Throwable e) {
@@ -143,7 +144,7 @@ final class GuestCamera {
         if (closed) return;
         closed=true;
         if (shm!=null) {
-            shm.putInt(16,1);
+            shm.putInt(16,-1);
             shm.position(HEADER);
             shm.put(new byte[NV21_BYTES]);
         }

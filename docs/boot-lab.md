@@ -1,4 +1,4 @@
-# X8 Boot Lab 0.2.0-dev
+# X8 Boot Lab 0.2.2-dev
 
 Mục tiêu là chạy ColorOS của Find X8 nội địa Trung Quốc bên trong một APK Android ARM64. Nhánh này chạy thử trên máy ảo AOSP API 35, trang nhớ 4 KiB, SELinux Enforcing. Tên gói là `org.x8lab.boot`. Ứng dụng có quyền INTERNET, ACCESS_NETWORK_STATE và khai báo CAMERA tùy chọn. Bản debug cho phép nhận dữ liệu qua `run-as`. Hãy dùng thiết bị thử nghiệm, không cài gói phát triển này làm ứng dụng hằng ngày.
 
@@ -8,11 +8,15 @@ Mục tiêu là chạy ColorOS của Find X8 nội địa Trung Quốc bên tron
 - ANGLE và SwiftShader chạy bằng CPU. `SurfaceFlinger`, `SurfaceFlingerAIDL` và `BootAnimService` xuất hiện trong danh sách Binder của máy khách. `dumpsys SurfaceFlinger --display-id` thấy màn hình 0. Máy chủ Wayland nhận khung hình 540 × 1080. Bản thử đầu tiên hiển thị được logo Find X đã nhận 115 khung hình.
 - Chế độ `graphics` dừng ở hoạt ảnh Find X. Chế độ `framework` tiếp tục qua ART, Zygote64, system_server và SystemUI đến màn hình chính OplusLauncher gốc. Máy khách trên AVD và Sony Xperia 5 V SO-53D đã tự báo `sys.boot_completed=1`. Trên cả hai máy đã thấy đồng hồ, hai trang và các biểu tượng Đồng hồ, Lịch, Quản lý tệp và Máy tính khi vuốt sang trái.
 - Sony SO-53D đã chạy các phiên thử với Settings, Máy tính và điều hướng đa nhiệm. Các gói cài sẵn gồm cả WebView, bàn phím và ứng dụng OPPO. Việc có APK trong gói chưa xác nhận mọi chức năng của ứng dụng.
-- Xem [hướng dẫn sử dụng](../README.md#nhánh-thử-nghiệm-020-dev). Chế độ chẩn đoán có khoảng 60 giây từ khi chạy init. Giữ Launcher ở trước khi đo HOME. Chế độ toàn màn hình dùng chiều rộng 540 px và chiều cao tùy máy. Dữ liệu lưu tại `files/guest-data`, bộ đệm dùng `files/rootfs-v1`.
+- Xem [hướng dẫn sử dụng](../README.md#nhánh-thử-nghiệm-022-dev). Chế độ chẩn đoán có khoảng 60 giây từ khi chạy init. Giữ Launcher ở trước khi đo HOME. Chế độ toàn màn hình dùng chiều rộng 540 px và chiều cao tùy máy. Dữ liệu lưu tại `files/guest-data`, bộ đệm dùng `files/rootfs-v1`.
 - Phiên toàn màn hình có cầu nối PCM đến AudioTrack và thử nghiệm mạng với ngăn xếp của máy chủ. Cấp quyền camera và bật riêng cho phiên tới mới cho phép cầu nối Camera2 đọc khung hình trong phiên. Chưa xác nhận camera của ColorOS đọc được những khung hình đó. Chỉ thử trên thiết bị chuyên dùng.
 - Đường dẫn thư viện AppSearch cho Zygote cung cấp libicing của A.90. AppPowerHints nhận hai thông báo chuyển ứng dụng của MediaTek trong Binder riêng để tránh đợi phần cứng vắng mặt. Không kích hoạt chế độ tăng tốc trên điện thoại chủ. Một số lượt AVD bị Android dừng các tiến trình con do giới hạn số lượng.
 
 ## Kết nối, âm thanh và camera
+
+Trong phiên toàn màn hình, chọn **More → Test network and audio → Test HTTPS and sound**. X8 Check chạy trong ColorOS, gửi một yêu cầu HTTPS tới example.com và phát âm 440 Hz trong nửa giây ở âm lượng đa phương tiện hiện tại. Kết quả hiển thị mã phản hồi và số khung âm thanh đã phát ở phía khách. Kiểm tra riêng loa bằng tai khi thử trên điện thoại.
+
+Bản 0.2.2 theo dõi kết nối mặc định của Android chủ và dùng DNS của kết nối đó. Wayland và Binder chạy trong cùng dịch vụ riêng `:runtime` khi mở toàn màn hình. Dịch vụ gắn với phiên và dừng khi ứng dụng ngắt kết nối. ActivityManager bên trong ColorOS được yêu cầu giải phóng ứng dụng nền định kỳ, nên ứng dụng có thể tải lại khi chuyển tác vụ. Bàn phím X8 cơ bản thay Sogou, không có bộ gõ tiếng Trung hay tiếng Việt. Phiên này lược bỏ Smart Sidebar, Global Search, Wallpaper Chooser và Local Transport để giảm tải.
 
 Chế độ toàn màn hình dùng DNS của Android chủ qua socket riêng cho yêu cầu `getaddrinfo` của Bionic. Ứng dụng kiểm tra trạng thái Wi-Fi, dịch vụ Google hoặc yêu cầu mạng đã xác thực trong ConnectivityManager vẫn có thể báo ngoại tuyến. Cầu nối không mô phỏng sóng di động, cuộc gọi hay modem. Không dùng cho dữ liệu cá nhân.
 
@@ -24,7 +28,7 @@ python3 tools/boot_device.py "$SERIAL" framework --probe --log build/boot-local/
 
 Tùy chọn này yêu cầu mạng và tạo kết nối TCP đến `example.com:443` từ máy khách. Nó không gửi nội dung ứng dụng. Phép thử phát âm 440 Hz trong máy khách, tắt tiếng riêng AudioTrack nhận ở máy chủ và kiểm tra cả tín hiệu PCM lẫn tiến độ phát. Không thay đổi âm lượng máy chủ. Phép đo này không kiểm tra loa vật lý hoặc mọi ứng dụng.
 
-Camera cần cấp quyền trong Boot Lab rồi bật **Enable camera for next session** mỗi phiên. Trong chế độ toàn màn hình, đợi Home rồi bấm **Cam** ở thanh điều hướng để mở X8 Camera bên trong ColorOS. Nút **Take photo** lưu JPEG vào thư mục riêng của X8 Camera. **Last photo** mở ảnh gần nhất. Không tự chép vào thư viện máy chủ. Đây là cầu nối Camera2 640 × 480 cho camera sau. Ứng dụng Camera gốc OPPO và ứng dụng bên thứ ba dùng HAL riêng chưa nhận luồng này. Các tiến trình trong máy khách dùng chung vùng chạy, chỉ bật camera khi tin cậy tất cả ứng dụng khách.
+Camera cần cấp quyền trong Boot Lab rồi bật **Enable camera for next session** mỗi phiên. Trong chế độ toàn màn hình, đợi Home rồi bấm **Cam** rồi chọn **Front camera** hoặc **Rear camera** để mở X8 Camera bên trong ColorOS. Nút **Take photo** lưu JPEG vào thư mục riêng của X8 Camera. **Last photo** mở ảnh gần nhất. Không tự chép vào thư viện máy chủ. Đây là cầu nối Camera2 640 × 480 cho camera trước và sau. Dùng **Cam → Close camera** để đóng luồng. Ứng dụng Camera gốc OPPO và ứng dụng bên thứ ba dùng HAL riêng chưa nhận luồng này. Các tiến trình trong máy khách dùng chung vùng chạy, chỉ bật camera khi tin cậy tất cả ứng dụng khách.
 
 Để giảm số tiến trình, bộ nhận gợi ý bộ nhớ dùng một luồng trong dịch vụ volume. Các thuộc tính được truy vấn một lần rồi lọc. X8 Camera dùng trực tiếp luồng của máy chủ, không chạy thêm hai dịch vụ camera Ranchu. Nút Stop của phiên toàn màn hình bỏ qua loạt lệnh chẩn đoán cuối phiên. Giới hạn tiến trình của Android chủ vẫn áp dụng.
 

@@ -1976,9 +1976,11 @@ int main(int argc, char **argv)
 {
 	/* X8 Lab, 2026-12-31: stop this short-lived test broker even if
 	 * Android kills the Activity process before Java cleanup runs. */
+#ifndef X8_BOUND_RUNTIME
 	pid_t parent = getppid();
 	if (parent <= 1 || prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent)
 		return 1;
+#endif
 #ifdef X8_BOOT_LAB
 	unsigned int timeout_sec = 95;
 #else
@@ -2012,12 +2014,14 @@ int main(int argc, char **argv)
 		fprintf(stderr, "usage: binderd [-v] [--abstract] [--secctx CTX] DIR\n");
 		return 2;
 	}
+#ifndef X8_BOUND_RUNTIME
 	signal(SIGPIPE, SIG_IGN);
 	struct sigaction sa = { .sa_handler = on_signal };
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 	struct sigaction da = { .sa_handler = on_dump };
 	sigaction(SIGUSR1, &da, NULL);
+#endif
 
 	list_init(&g_procs);
 	list_init(&g_dead_nodes);

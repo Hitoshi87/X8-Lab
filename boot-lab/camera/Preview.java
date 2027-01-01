@@ -90,6 +90,16 @@ public final class Preview extends Activity {
                 Thread.sleep(90);
                 mem.putLong(24,SystemClock.elapsedRealtime());
                 int seq=mem.getInt(16);
+                if (seq==-1) {
+                    runOnUiThread(() -> {
+                        if (worker!=current) return;
+                        latest=null;
+                        capture.setEnabled(false);
+                        view.setImageDrawable(null);
+                        status.setText("Camera closed · Tap Cam to reopen");
+                    });
+                    return;
+                }
                 if (seq==shown || (seq&1)!=0) continue;
                 mem.position(64);
                 mem.get(pixels);
@@ -103,13 +113,15 @@ public final class Preview extends Activity {
                 Bitmap b=BitmapFactory.decodeByteArray(jpg,0,jpg.length);
                 Matrix m=new Matrix();
                 m.postRotate(mem.getInt(20));
+                boolean front=mem.getInt(32)==1;
                 Bitmap frame=Bitmap.createBitmap(b,0,0,width,height,m,true);
                 runOnUiThread(() -> {
                     if (running && worker==current) {
                         latest=frame;
+                        view.setScaleX(front ? -1 : 1);
                         view.setImageBitmap(frame);
                         capture.setEnabled(true);
-                        status.setText("X8 Camera · Rear camera");
+                        status.setText(front ? "X8 Camera · Front camera" : "X8 Camera · Rear camera");
                     }
                 });
             }
